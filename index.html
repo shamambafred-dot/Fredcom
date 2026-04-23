@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FREDCOMMANDE - Gestion Complète</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <style>
+        :root { --accent: #f39c12; --dark: #1a1a2e; --success: #27ae60; --danger: #e74c3c; --info: #3498db; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', sans-serif; margin: 0; background: var(--bg); padding-bottom: 100px; color: #333; }
+        nav { background: var(--dark); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1000; }
+        .logo { font-size: 1.4rem; font-weight: 900; color: var(--accent); }
+        
+        /* PANNEAU ADMIN */
+        #admin-panel { display: none; background: #1e1e38; color: white; padding: 20px; border-bottom: 5px solid var(--accent); }
+        .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+        .admin-card { background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; }
+        .order-card { background: white; color: #333; padding: 15px; border-radius: 12px; margin-bottom: 15px; position: relative; border-left: 8px solid #ccc; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .addr-box { background: #fff3cd; padding: 10px; border-radius: 8px; margin: 10px 0; font-size: 0.85rem; border: 1px solid #ffeeba; color: #856404; font-weight: bold; }
+        
+        /* BOUTONS & INPUTS */
+        .btn { padding: 10px 15px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; }
+        .btn-status { margin-right: 5px; color: white; margin-top: 10px; font-size: 0.8rem; }
+        .btn-nav { background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 20px; }
+        .input-f { width: 90%; padding: 12px; border-radius: 8px; border: none; margin-bottom: 10px; font-size: 1rem; }
+        .menu-item-admin { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 0.9rem; }
+
+        /* VUE CLIENT */
+        .container { max-width: 800px; margin: 20px auto; padding: 0 15px; }
+        .item-card { background: white; border-radius: 12px; padding: 15px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; cursor: pointer; border-left: 5px solid var(--accent); }
+        
+        #cart-bar { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--dark); color: white; padding: 15px 25px; border-radius: 40px; display: none; width: 85%; text-align: center; box-shadow: 0 5px 15px rgba(0,0,0,0.3); z-index: 999; }
+        #modal-commande { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.98); z-index: 2000; color: white; text-align: center; padding-top: 30px; }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <div class="logo">FREDCOMMANDE</div>
+        <button id="btn-login" class="btn btn-nav" onclick="authAdmin()">Gérant</button>
+        <button id="btn-logout" class="btn btn-nav" style="display:none; background:var(--danger); color:white; border:none;" onclick="fermerAdmin()">Quitter Admin</button>
+    </nav>
+
+    <div id="admin-panel">
+        <div class="admin-grid">
+            <div class="admin-card">
+                <h3 style="color:var(--accent); margin-top:0;">📥 Commandes</h3>
+                <div id="admin-orders-list">Aucune commande...</div>
+            </div>
+            
+            <div class="admin-card">
+                <h3 style="color:var(--accent); margin-top:0;">🥘 Ajouter un Produit</h3>
+                <input type="text" id="new-p-name" placeholder="Nom du plat (ex: Poulet Mayo)" class="input-f">
+                <input type="number" id="new-p-price" placeholder="Prix en Dollar ($)" class="input-f">
+                <button class="btn" style="background:var(--success); color:white; width:95%;" onclick="ajouterAuMenu()">➕ Ajouter au Menu</button>
+                
+                <h4 style="margin-top:20px; border-top:1px solid rgba(255,255,255,0.1); padding-top:10px;">Menu Actuel :</h4>
+                <div id="admin-menu-list"></div>
+            </div>
+
+            <div class="admin-card" style="text-align:center;">
+                <h3 style="color:var(--accent); margin-top:0;">⚙️ Config</h3>
+                Taux : 1$ = <input type="number" id="taux-val" onchange="updateSettings()" style="width:70px; padding:5px;"> FC
+                <div id="qrcode" style="background:white; padding:10px; margin:15px auto; display:inline-block; border-radius:10px;"></div>
+                <input type="password" id="new-pass" placeholder="Nouveau Code Admin" class="input-f" style="width:90%">
+                <button class="btn" style="background:var(--accent); width:95%" onclick="changePassword()">Changer Code</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>🥘 Menu disponible</h2>
+        <div id="client-menu-list">Chargement du menu...</div>
+        <hr style="opacity:0.1; margin:30px 0;">
+        <h3>📋 État de ma commande</h3>
+        <div id="suivi-client-list"></div>
+    </div>
+
+    <div id="cart-bar" onclick="ouvrirFinalisation()">
+        🛒 CONFIRMER : <span id="cart-total">0.00</span> $ (<span id="cart-total-fc">0</span> FC)
+    </div>
+
+    <div id="modal-commande">
+        <h2>Finalisation</h2>
+        <input type="text" id="c-nom" class="input-f" placeholder="Votre Nom">
+        <input type="tel" id="c-tel" class="input-f" placeholder="N° WhatsApp">
+        <video id="video" autoplay playsinline style="width:60%; max-width:200px; border-radius:15px; border:2px solid var(--accent); margin-top:10px;"></video>
+        <canvas id="canvas" style="display:none;"></canvas>
+        <button class="btn" onclick="envoyerCommande()" style="background:var(--success); color:white; width:85%; padding:18px; margin-top:20px;">🚀 ENVOYER</button>
+        <br><button onclick="fermerModal()" style="background:none; border:none; color:white; margin-top:20px; cursor:pointer;">Retour</button>
+    </div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyDyuVEyQgj-IvUIXz3c8i5lNWhXoTvW8j4",
+        authDomain: "fredcom.firebaseapp.com",
+        databaseURL: "https://fredcom-default-rtdb.europe-west1.firebasedatabase.app",
+        projectId: "fredcom",
+        storageBucket: "fredcom.firebasestorage.app",
+        messagingSenderId: "641315619250",
+        appId: "1:641315619250:web:a391aaa51311f81c7be4ab",
+        measurementId: "G-TTRERTN2K8"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    let panier = [], currentAddr = "Recherche...", adminCode = "12345";
+
+    // --- SYNC ---
+    db.ref('settings/password').on('value', snap => { if(snap.val()) adminCode = snap.val(); });
+    db.ref('settings/taux').on('value', snap => { document.getElementById('taux-val').value = snap.val() || 2800; renderMenu(); });
+    db.ref('menu').on('value', () => { renderMenu(); });
+
+    // --- COMMANDES ---
+    db.ref('commandes').on('value', snap => {
+        const aList = document.getElementById('admin-orders-list'), sList = document.getElementById('suivi-client-list');
+        aList.innerHTML = ""; sList.innerHTML = "";
+        snap.forEach(child => {
+            const c = child.val(), k = child.key;
+            const color = c.status === 'OK' ? '#27ae60' : (c.status === 'REFUS' ? '#e74c3c' : '#f39c12');
+            aList.insertAdjacentHTML('afterbegin', `<div class="order-card" style="border-left-color:${color}"><button style="position:absolute;right:10px;background:none;border:none;color:red;cursor:pointer" onclick="db.ref('commandes/${k}').remove()">🗑️</button><strong>${c.nom}</strong> | ${c.tel}<div class="addr-box">📍 ${c.adresse}</div><b>${c.items}</b><br>${c.totalPrice}$<br><button class="btn btn-status" style="background:var(--success)" onclick="db.ref('commandes/${k}').update({status:'OK'})">Valider</button><button class="btn btn-status" style="background:var(--danger)" onclick="db.ref('commandes/${k}').update({status:'REFUS'})">Refuser</button><button class="btn btn-status" style="background:var(--info)" onclick="genererPDF('${k}')">📄 PDF</button></div>`);
+            sList.insertAdjacentHTML('afterbegin', `<div class="item-card" style="border-left-color:${color}"><b>ID ${c.id}</b> <span style="color:${color}">${c.status==='OK'?'✅ Prête':(c.status==='REFUS'?'❌ Annulée':'⏳ Attente')}</span></div>`);
+        });
+    });
+
+    // --- MENU LOGIQUE ---
+    function renderMenu() {
+        const tx = document.getElementById('taux-val').value;
+        const cList = document.getElementById('client-menu-list'), aList = document.getElementById('admin-menu-list');
+        db.ref('menu').once('value', snap => {
+            cList.innerHTML = ""; aList.innerHTML = "";
+            snap.forEach(child => {
+                const p = child.val(), k = child.key;
+                cList.insertAdjacentHTML('beforeend', `<div class="item-card" onclick="toggle('${k}','${p.nom}',${p.prix})"><input type="checkbox" ${panier.some(x=>x.id===k)?'checked':''}> <div style="flex-grow:1; margin-left:15px;"><b>${p.nom}</b><br>${p.prix}$ (${p.prix*tx} FC)</div></div>`);
+                aList.insertAdjacentHTML('beforeend', `<div class="menu-item-admin"><span>${p.nom} (${p.prix}$)</span> <button onclick="db.ref('menu/${k}').remove()" style="color:red;background:none;border:none;cursor:pointer">🗑️</button></div>`);
+            });
+            calc();
+        });
+    }
+
+    function ajouterAuMenu() {
+        const n = document.getElementById('new-p-name').value, p = document.getElementById('new-p-price').value;
+        if(n && p) {
+            db.ref('menu').push({ nom: n, prix: parseFloat(p) });
+            document.getElementById('new-p-name').value = ""; document.getElementById('new-p-price').value = "";
+        } else { alert("Remplissez le nom et le prix"); }
+    }
+
+    function toggle(id, nom, prix) {
+        const i = panier.findIndex(x => x.id === id);
+        if(i > -1) panier.splice(i, 1); else panier.push({id, nom, prix});
+        renderMenu();
+    }
+
+    function calc() {
+        const t = panier.reduce((s, i) => s + i.prix, 0);
+        document.getElementById('cart-total').innerText = t.toFixed(2);
+        document.getElementById('cart-total-fc').innerText = Math.round(t * document.getElementById('taux-val').value);
+        document.getElementById('cart-bar').style.display = panier.length > 0 ? 'block' : 'none';
+    }
+
+    async function ouvrirFinalisation() {
+        document.getElementById('modal-commande').style.display='block';
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`);
+            const d = await res.json(); const a = d.address;
+            currentAddr = `${a.road || 'Avenue inconnue'}, n°${a.house_number || '?'}, Q/${a.neighbourhood || a.suburb || '?'}, ${a.city_district || a.city || ''}`;
+        });
+        const s = await navigator.mediaDevices.getUserMedia({ video: {facingMode:"user"} });
+        document.getElementById('video').srcObject = s; window.camStream = s;
+    }
+
+    function envoyerCommande() {
+        const n = document.getElementById('c-nom').value, t = document.getElementById('c-tel').value;
+        if(!n || !t) return alert("Nom et Téléphone requis");
+        const canvas = document.getElementById('canvas'), v = document.getElementById('video');
+        canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+        canvas.getContext('2d').drawImage(v, 0, 0);
+        db.ref('commandes').push({
+            id: "#"+Math.random().toString(36).substr(2,4).toUpperCase(),
+            nom: n, tel: t, photo: canvas.toDataURL('image/jpeg', 0.5),
+            items: panier.map(x=>x.nom).join(', '),
+            totalPrice: panier.reduce((s, i) => s + i.prix, 0).toFixed(2),
+            adresse: currentAddr, status: 'PENDING'
+        });
+        panier=[]; alert("Commande envoyée !"); fermerModal();
+    }
+
+    // --- ADMIN ---
+    function authAdmin() {
+        if(prompt("Code :") === adminCode) {
+            document.getElementById('admin-panel').style.display='block';
+            document.getElementById('btn-login').style.display='none';
+            document.getElementById('btn-logout').style.display='inline';
+            document.getElementById('qrcode').innerHTML = "";
+            new QRCode(document.getElementById("qrcode"), { text: window.location.href, width: 100, height: 100 });
+        }
+    }
+    function fermerAdmin() { document.getElementById('admin-panel').style.display='none'; document.getElementById('btn-logout').style.display='none'; document.getElementById('btn-login').style.display='inline'; }
+    function changePassword() { const p = document.getElementById('new-pass').value; if(p) { db.ref('settings').update({password:p}); alert("Code changé !"); } }
+    function updateSettings() { db.ref('settings').update({taux: document.getElementById('taux-val').value}); }
+    function fermerModal() { document.getElementById('modal-commande').style.display='none'; if(window.camStream) window.camStream.getTracks().forEach(t=>t.stop()); }
+
+    function genererPDF(key) {
+        db.ref('commandes/'+key).once('value', snap => {
+            const c = snap.val(); const { jsPDF } = window.jspdf; const doc = new jsPDF();
+            doc.setFontSize(20); doc.text("RECU FREDCOMMANDE", 105, 20, {align:'center'});
+            doc.setFontSize(12); doc.text(`Client: ${c.nom} | Tel: ${c.tel}`, 20, 40);
+            doc.text(`Articles: ${c.items}`, 20, 50);
+            doc.text(`Total: ${c.totalPrice} $`, 20, 60);
+            doc.text(`Adresse: ${c.adresse}`, 20, 70);
+            doc.addImage(c.photo, 'JPEG', 20, 80, 50, 40);
+            doc.save(`Recu_${c.id}.pdf`);
+        });
+    }
+    window.onload = renderMenu;
+</script>
+</body>
+</html>
